@@ -429,10 +429,13 @@ def apply_to_drive(drive_id):
     if not sp:
         return jsonify({"success": False, "error": "no_student_profile"}), 403
 
-    d = db.session.get(PlacementDrive, drive_id)
+    # Activation takes an exclusive lock on this drive. Concurrent applications
+    # can share the lock until their inserts commit.
+    d = PlacementDrive.query.filter_by(id=drive_id).with_for_update(read=True).first()
     if (
         not d
         or d.status != "Approved"
+        or (d.assessment and d.assessment.state != "Draft")
         or d.company_profile.approval_status != "Approved"
         or not d.company_profile.user.is_active
     ):
@@ -537,6 +540,29 @@ def apply_to_drive(drive_id):
     return jsonify({"success": True, "application_id": app.id, "status": app.status}), 201
 
 
+def _application_notes(application):
+    if application and application.status == "Rejected":
+        return {"has_rejection_reason": application.has_rejection_reason, "remarks": None}
+    return {"has_rejection_reason": False, "remarks": application.remarks if application else None}
+
+
+@student_bp.get("/applications/<int:application_id>/rejection-reason")
+@student_required
+def rejection_reason(application_id):
+    student = _get_student_profile()
+    if not student:
+        return jsonify(success=False, error="no_student_profile"), 403
+    application = Application.query.filter_by(
+        id=application_id, student_profile_id=student.id, status="Rejected"
+    ).first()
+    reason = (application.remarks or "").strip() if application else ""
+    if not reason:
+        return jsonify(success=False, error="not_found"), 404
+    response = jsonify(success=True, reason=reason)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @student_bp.route("/applications", methods=["GET"])
 @student_required
 @cache.cached(timeout=60, key_prefix=lambda: f"student:{current_user.id}:applications")
@@ -573,7 +599,7 @@ def list_applications():
             "interview_datetime": format_datetime(a.interview_datetime),
             "interview_location": a.interview_location,
             "selection_date": format_datetime(a.selection_date),
-            "remarks": a.remarks,
+            **_application_notes(a),
         })
     return jsonify({"success": True, "applications": result})
 
@@ -631,7 +657,7 @@ def placement_history():
             "status": status,
             "offer_status": a.offer_status if a else None,
             "selection_date": format_datetime(a.selection_date) if a else None,
-            "remarks": a.remarks if a else None,
+            **_application_notes(a),
         })
     return jsonify({"success": True, "placement_history": result})
 

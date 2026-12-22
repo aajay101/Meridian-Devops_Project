@@ -49,6 +49,10 @@ celery = make_celery(flask_app)
 
 
 celery.conf.beat_schedule = {
+    "expire-assessments": {
+        "task": "assessments.expire",
+        "schedule": 30.0,
+    },
     "daily-reminders": {
         "task": "tasks.reminders.send_daily_reminders",
         "schedule": crontab(
@@ -68,3 +72,9 @@ celery.conf.beat_schedule = {
 
 
 from tasks import reminders, reports, exports  # noqa: E402, F401
+
+
+@celery.task(name="assessments.expire")
+def expire_assessments():
+    from services.assessment_service import expire_due
+    expire_due()

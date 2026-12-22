@@ -395,10 +395,13 @@ def validate_production_config(app):
 def register_blueprints(app):
 
     from routes.admin import admin_bp
+    from routes.assessments import assessments_bp
     from routes.auth import auth_bp
     from routes.company import company_bp
     from routes.jobs import jobs_bp
     from routes.student import student_bp
+
+    app.register_blueprint(assessments_bp, url_prefix="/api")
 
     app.register_blueprint(
         auth_bp,

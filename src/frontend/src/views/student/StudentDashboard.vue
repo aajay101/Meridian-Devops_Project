@@ -58,6 +58,8 @@
         </div>
       </div>
 
+      <DashboardAssessments />
+
       <div class="row g-4 mb-4">
         <div class="col-lg-8">
           <SectionCard title="Recent Applications">
@@ -155,6 +157,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { getDashboard, getApplications } from '@/api/student'
+import DashboardAssessments from './DashboardAssessments.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import StatCard from '@/components/common/StatCard.vue'
 import SectionCard from '@/components/common/SectionCard.vue'

@@ -38,6 +38,9 @@
         </template>
       </PageHeader>
 
+      <DriveAssessment v-if="['Approved', 'Closed'].includes(drive.status)"
+                       :key="drive.drive_id" :drive-id="drive.drive_id" />
+
       <div class="row g-4 mb-4">
         <div class="col-lg-8">
           <SectionCard title="Drive Information">
@@ -126,6 +129,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import DriveAssessment from './DriveAssessment.vue'
 
 const route = useRoute()
 const router = useRouter()

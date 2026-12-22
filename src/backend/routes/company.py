@@ -6,8 +6,10 @@ from flask import Blueprint, jsonify, request
 from flask_login import current_user
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
 
-from models import Application, PlacementDrive, User, db
+from models import Application, PlacementDrive, StudentProfile, User, db
+from services.assessment_service import can_reject, can_shortlist, expire_due
 from utils.cache_utils import (
     cache,
     invalidate_admin_companies,
@@ -523,7 +525,7 @@ def delete_drive(drive_id):
     except _DriveAccessError as e:
         return jsonify({"success": False, "error": e.error}), e.status_code
 
-    if drive.status not in ("Pending", "Rejected"):
+    if drive.status not in ("Pending", "Rejected") or drive.assessment:
         return jsonify({"success": False, "error": "drive_not_deletable"}), 409
 
     db.session.delete(drive)
@@ -563,15 +565,19 @@ def close_drive(drive_id):
 
 @company_bp.route("/drives/<int:drive_id>/applicants", methods=["GET"])
 @company_required
-@cache.cached(timeout=60, key_prefix=lambda: _applicant_cache_key("applicants"))
 def list_applicants(drive_id):
     try:
         cp, drive = _get_owned_drive(drive_id)
     except _DriveAccessError as e:
         return jsonify({"success": False, "error": e.error}), e.status_code
 
+    # Eligibility changes independently of application status. Read it live.
+    expire_due([drive_id])
+    exam = drive.assessment
     apps = (
         Application.query
+        .options(joinedload(Application.student_profile).joinedload(StudentProfile.user),
+                 joinedload(Application.attempt))
         .filter_by(drive_id=drive.id)
         .order_by(Application.application_date.asc())
         .all()
@@ -580,8 +586,12 @@ def list_applicants(drive_id):
     for a in apps:
         sp = a.student_profile
         u = sp.user
+        # Take one eligibility snapshot for both buttons at the release boundary.
+        shortlist = can_shortlist(a, exam)
         result.append({
             "application_id": a.id,
+            "can_shortlist": shortlist,
+            "can_reject": shortlist if a.status == "Applied" else can_reject(a, exam),
             "student_profile_id": sp.id,
             "student_name": sp.name,
             "student_email": u.email,
@@ -595,7 +605,9 @@ def list_applicants(drive_id):
             "interview_datetime": format_datetime(a.interview_datetime),
             "interview_location": a.interview_location,
         })
-    return jsonify({"success": True, "applicants": result})
+    response = jsonify({"success": True, "applicants": result})
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @company_bp.route("/drives/<int:drive_id>/applicants/count", methods=["GET"])
@@ -611,20 +623,37 @@ def applicant_count(drive_id):
     return jsonify({"success": True, "drive_id": drive.id, "count": count})
 
 
+def _lock_owned_application(application_id):
+    # Drive management locks the drive exclusively. Take its shared lock first,
+    # then serialize against saves and submissions on this application.
+    drive = (PlacementDrive.query.join(PlacementDrive.applications)
+             .filter(Application.id == application_id)
+             .with_for_update(read=True, of=PlacementDrive).first())
+    if not drive:
+        raise _DriveAccessError("not_found", 404)
+
+    cp = _get_company_profile()
+    if not cp or drive.company_profile_id != cp.id:
+        raise _DriveAccessError("forbidden", 403)
+
+    app = Application.query.filter_by(id=application_id, drive_id=drive.id).with_for_update().first()
+    if not app:
+        raise _DriveAccessError("not_found", 404)
+    return drive, app
+
+
 @company_bp.route("/application/<int:application_id>/shortlist", methods=["POST"])
 @company_required
 def shortlist_application(application_id):
-    app = db.session.get(Application, application_id)
-    if not app:
-        return jsonify({"success": False, "error": "not_found"}), 404
-
-    drive = app.drive
-    cp = _get_company_profile()
-    if not cp or drive.company_profile_id != cp.id:
-        return jsonify({"success": False, "error": "forbidden"}), 403
-
+    try:
+        drive, app = _lock_owned_application(application_id)
+    except _DriveAccessError as exc:
+        return jsonify(success=False, error=exc.error), exc.status_code
     if app.status != "Applied":
         return jsonify({"success": False, "error": "already_finalized"}), 409
+
+    if not can_shortlist(app, drive.assessment):
+        return jsonify(success=False, error="assessment_incomplete"), 409
 
     app.status = "Shortlisted"
     try:
@@ -642,37 +671,37 @@ def shortlist_application(application_id):
 @company_bp.route("/application/<int:application_id>/reject", methods=["POST"])
 @company_required
 def reject_application(application_id):
-    app = db.session.get(Application, application_id)
-    if not app:
-        return jsonify({"success": False, "error": "not_found"}), 404
-
-    drive = app.drive
-    cp = _get_company_profile()
-    if not cp or drive.company_profile_id != cp.id:
-        return jsonify({"success": False, "error": "forbidden"}), 403
-
-    if app.status not in ("Applied", "Shortlisted", "Interview Scheduled"):
-        return jsonify({"success": False, "error": "already_finalized"}), 409
+    try:
+        drive, app = _lock_owned_application(application_id)
+    except _DriveAccessError as exc:
+        return jsonify(success=False, error=exc.error), exc.status_code
 
     data = _json_object()
     if data is None:
         return jsonify({"success": False, "error": "invalid_json_body"}), 400
+    # A decision made on an Applied row must not silently override a
+    # concurrent shortlist. Later stages require an explicit fresh decision.
+    expected = data.get("expected_status", "Applied")
+    if expected not in ("Applied", "Shortlisted", "Interview Scheduled") or app.status != expected:
+        return jsonify(success=False, error="already_finalized"), 409
+    if not can_reject(app, drive.assessment):
+        return jsonify(success=False, error="assessment_incomplete"), 409
     remarks = data.get("remarks")
-    if remarks is not None and not isinstance(remarks, str):
+    if not isinstance(remarks, str) or not remarks.strip() or "\x00" in remarks:
         return jsonify({"success": False, "error": "invalid_remarks"}), 400
-    if isinstance(remarks, str) and len(remarks) > 2000:
+    remarks = remarks.strip()
+    if len(remarks) > 2000:
         return jsonify({"success": False, "error": "remarks_too_long"}), 400
     app.status = "Rejected"
     app.selection_date = None
-    if remarks:
-        app.remarks = remarks
+    app.remarks = remarks
     try:
         db.session.commit()
     except Exception:
         db.session.rollback()
         return jsonify({"success": False, "error": "commit_failed"}), 500
 
-    invalidate_application_status(app.student_profile.user_id, drive.id)
+    invalidate_application_status(app.student_profile.user_id, drive.id, include_history=True)
     invalidate_company_applicants(drive.id)
 
     return jsonify({"success": True, "application_id": app.id, "status": app.status})
@@ -681,7 +710,7 @@ def reject_application(application_id):
 @company_bp.route("/application/<int:application_id>/schedule-interview", methods=["POST"])
 @company_required
 def schedule_interview(application_id):
-    app = db.session.get(Application, application_id)
+    app = Application.query.filter_by(id=application_id).with_for_update().first()
     if not app:
         return jsonify({"success": False, "error": "not_found"}), 404
 
@@ -733,7 +762,7 @@ def schedule_interview(application_id):
 @company_bp.route("/application/<int:application_id>/select", methods=["POST"])
 @company_required
 def select_application(application_id):
-    app = db.session.get(Application, application_id)
+    app = Application.query.filter_by(id=application_id).with_for_update().first()
     if not app:
         return jsonify({"success": False, "error": "not_found"}), 404
 

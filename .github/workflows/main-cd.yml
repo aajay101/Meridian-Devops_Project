@@ -1,0 +1,43 @@
+name: Meridian Main Verification and Images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/pr-ci.yml
+
+  images:
+    name: Archive Backend and Frontend Images
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout verified revision
+        uses: actions/checkout@v4
+
+      - name: Build commit-tagged images
+        run: |
+          docker build --tag "meridian-backend:$GITHUB_SHA" src/backend
+          docker build --tag "meridian-frontend:$GITHUB_SHA" src/frontend
+
+      - name: Save images for offline loading
+        shell: bash
+        run: |
+          docker image save "meridian-backend:$GITHUB_SHA" "meridian-frontend:$GITHUB_SHA" \
+            | gzip -1 > meridian-images.tar.gz
+
+      - name: Upload verified revision images
+        uses: actions/upload-artifact@v4
+        with:
+          name: meridian-images-${{ github.sha }}
+          path: meridian-images.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

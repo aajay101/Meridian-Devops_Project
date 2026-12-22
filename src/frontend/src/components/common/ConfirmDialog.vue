@@ -8,10 +8,10 @@
     >
       <div
         class="confirm-dialog"
-        role="alertdialog"
+        :role="showConfirm ? 'alertdialog' : 'dialog'"
         aria-modal="true"
         :aria-labelledby="titleId"
-        :aria-describedby="descId"
+        :aria-describedby="message ? descId : undefined"
         ref="dialogRef"
       >
         <div class="confirm-dialog-header">
@@ -21,16 +21,17 @@
           </button>
         </div>
         <div class="confirm-dialog-body">
-          <p :id="descId">{{ message }}</p>
+          <p v-if="message" :id="descId">{{ message }}</p>
           <slot />
         </div>
         <div class="confirm-dialog-footer">
-          <button class="btn btn-secondary" @click="$emit('cancel')" :disabled="loading" ref="cancelBtnRef">Cancel</button>
+          <button class="btn btn-secondary" @click="$emit('cancel')" :disabled="loading" ref="cancelBtnRef">{{ cancelText }}</button>
           <button
+            v-if="showConfirm"
             class="btn"
             :class="`btn-${confirmVariant}`"
             @click="$emit('confirm')"
-            :disabled="loading"
+            :disabled="loading || confirmDisabled"
           >
             <span v-if="loading" class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
             {{ confirmText }}
@@ -55,12 +56,15 @@ const props = defineProps({
   },
   message: {
     type: String,
-    required: true
+    default: ''
   },
+  showConfirm: { type: Boolean, default: true },
   confirmText: {
     type: String,
     default: 'Confirm'
   },
+  cancelText: { type: String, default: 'Cancel' },
+  confirmDisabled: Boolean,
   confirmVariant: {
     type: String,
     default: 'primary'
@@ -77,6 +81,11 @@ const titleId = `confirm-dialog-title-${Math.random().toString(36).slice(2, 9)}`
 const descId = `confirm-dialog-desc-${Math.random().toString(36).slice(2, 9)}`
 const cancelBtnRef = ref(null)
 const previousFocus = ref(null)
+
+// A retry can remove the focused action while the dialog stays open.
+watch(() => props.showConfirm, shown => {
+  if (props.show && !shown) cancelBtnRef.value?.focus()
+})
 
 watch(() => props.show, async (val) => {
   if (val) {
@@ -112,6 +121,9 @@ watch(() => props.show, async (val) => {
   box-shadow: var(--shadow-lg);
   width: 100%;
   max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
   overflow: hidden;
   animation: dialog-in var(--duration-slow) var(--ease-out);
 }
@@ -159,6 +171,8 @@ watch(() => props.show, async (val) => {
 }
 
 .confirm-dialog-body {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   padding: var(--space-5);
 }
 
@@ -171,6 +185,7 @@ watch(() => props.show, async (val) => {
 
 .confirm-dialog-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);

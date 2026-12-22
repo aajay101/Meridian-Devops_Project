@@ -29,7 +29,7 @@
               <th class="d-none d-lg-table-cell">Selected On</th>
               <th>Status</th>
               <th>Offer Status</th>
-              <th class="d-none d-lg-table-cell">Remarks</th>
+              <th>Remarks</th>
               <th></th>
             </tr>
           </thead>
@@ -44,8 +44,10 @@
                 <StatusBadge v-if="p.offer_status" :status="p.offer_status" />
                 <span v-else class="text-secondary small">—</span>
               </td>
-              <td class="d-none d-lg-table-cell">
-                <span v-if="p.remarks" class="text-secondary">{{ p.remarks }}</span>
+              <td>
+                <RejectionReason v-if="p.status === 'Rejected' && p.has_rejection_reason"
+                                 :application-id="p.application_id" />
+                <span v-else-if="p.status !== 'Rejected' && p.remarks" class="text-secondary">{{ p.remarks }}</span>
                 <span v-else class="text-tertiary">—</span>
               </td>
               <td>
@@ -71,6 +73,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import RejectionReason from './RejectionReason.vue'
 
 const placements = ref([])
 const loading = ref(false)

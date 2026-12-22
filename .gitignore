@@ -6,10 +6,13 @@ __pycache__/
 # Virtual environments
 venv/
 .venv/
+.venv-assessment/
 env/
 
 # Environment
 .env
+.env.*
+!.env.example
 *.local
 
 # Databases and runtime state
@@ -35,6 +38,10 @@ src/backend/uploads/resumes/*
 htmlcov/
 coverage/
 .pytest_cache/
+/reports/*.xml
+/backend-test-results.xml
+/tests/vitest-results.xml
+/meridian-images.tar.gz
 .cache/
 
 # JavaScript
@@ -67,3 +74,4 @@ demo_credentials.md
 # Local credentials
 credentials/
 secrets/
+/docs/temporary-agent-notes.md

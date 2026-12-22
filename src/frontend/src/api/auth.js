@@ -13,7 +13,11 @@ export const registerCompany = (data) => {
 }
 
 export const logout = () => {
-  return api.post('/api/auth/logout')
+  // Let the store handle an already-expired session before navigation.
+  return api.post('/api/auth/logout', null, {
+    timeout: 10000,
+    validateStatus: status => (status >= 200 && status < 300) || status === 401
+  })
 }
 
 export const getMe = () => {

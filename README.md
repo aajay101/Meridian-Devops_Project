@@ -21,7 +21,6 @@ A DevOps-enabled Placement Management Portal.
 - docs: API specifications and architecture documentation
 - .github/workflows: CI/CD workflows
 
-## Development Status
+## Testing and CI
 
-Initial repository restructuring completed.
-PostgreSQL migration is planned as the next development milestone.
+See the [testing guidelines](TESTING_GUIDELINES.md) for GitHub Actions checks and the [assessment test plan](docs/assessment-test-plan.md) for PostgreSQL setup, local commands and manual browser checks.
