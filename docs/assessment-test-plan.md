@@ -4,7 +4,7 @@
 
 Backend pytest covers CSV and weighted grading, scheduling, Flask APIs, acceptance, permissions, PostgreSQL constraints and migration guards, concurrency, task logic and placement regressions. Vitest exercises Vue components with jsdom, fake timers, fresh Pinia and mocked transport. These layers do not establish browser-to-server integration.
 
-The former Playwright run failed all ten journeys at the shared **Publish Assessment** step. Browser automation is outside the current scope. The failure did not establish a publication defect or verify any downstream journey. The user reported 179 backend passes locally in 33.60 seconds. CI and a clean frontend installation remain unverified. Matrix IDs are requirements, not counts of independent tests or verified passes.
+The former Playwright run failed all ten journeys at the shared **Publish Assessment** step. Browser automation is outside the current scope. The failure did not establish a publication defect or verify any downstream journey. The user reported 179 backend passes locally in 33.60 seconds. With the regenerated test lockfile, clean installs and all 28 component tests passed on Ubuntu under WSL using Node 22.22.2 and npm 11.21.3. Hosted CI remains unverified. Matrix IDs are requirements, not counts of independent tests or verified passes.
 
 ## PostgreSQL safety and local backend runs
 
@@ -45,7 +45,7 @@ The default world uses two Applied students, a closed drive, Kolkata time on 203
 
 Use Node **22.22.2 or later in 22.x** and npm **11.x** for local and CI runs. The test manifest also permits 24.15.0+ in 24.x or 26+. Node 22.19.0 is below the observed minimum. Vue Test Utils 2.6.0 pulls js-beautify 2.0.3, which pulls nopt 10.0.1 and then abbrev 5.0.0. Both latter packages impose this engine range independently of browser automation.
 
-The test lockfile exists. It records Windows x64 bindings for Rolldown and Lightning CSS but lacks package entries for `@rolldown/binding-linux-x64-gnu` and `lightningcss-linux-x64-gnu`. Confirm a clean install and Vitest run on Ubuntu before relying on CI. Keep peer checks enabled.
+The test lockfile includes Windows and Linux bindings for Rolldown and Lightning CSS. When updating dependencies, check that `@rolldown/binding-linux-x64-gnu` and `lightningcss-linux-x64-gnu` have their own package entries. Listing them only under optional dependencies can break npm ci on Ubuntu. Keep peer checks enabled.
 
 ```powershell
 node --version
