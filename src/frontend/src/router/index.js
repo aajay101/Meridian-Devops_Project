@@ -92,6 +92,7 @@ const routes = [
     children: [
       { path: '', redirect: '/student/dashboard' },
       { path: 'dashboard', name: 'StudentDashboard', component: StudentDashboard },
+      { path: 'assessments/:id', name: 'StudentExam', component: () => import('@/views/student/StudentExam.vue') },
       { path: 'profile', name: 'StudentProfile', component: StudentProfile },
       { path: 'drives', name: 'AvailableDrives', component: AvailableDrives },
       { path: 'drives/:id', name: 'StudentDriveDetail', component: StudentDriveDetail },

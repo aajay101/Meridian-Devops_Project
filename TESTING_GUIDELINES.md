@@ -2,29 +2,25 @@
 
 This document defines how developers should run tests, verify builds, and maintain testing standards in the Meridian project.
 
-## 1. Backend Testing
+## 1. Backend and frontend tests
 
-### Step 1: Activate the Backend Virtual Environment
+Start at the project root. Follow the [assessment test plan](docs/assessment-test-plan.md) for the complete PowerShell setup, individual pytest categories, audit findings and manual browser checklist.
 
-Run this command from the project root directory:
-
-```powershell
-.\src\backend\venv\Scripts\Activate.ps1
-```
-
-### Step 2: Install Backend Dependencies
-
-```powershell
-python -m pip install -r src/backend/requirements.txt
-```
-
-### Step 3: Run Backend Tests
+Use Python 3.13, a dedicated test role and the PostgreSQL database meridian_test. Set APP_ENV, TEST_DB_NAME, TEST_DB_USER, TEST_DB_PASSWORD, DB_HOST and DB_PORT as described in the plan. Windows uses 127.0.0.1 port 5434 for Compose. Internal PostgreSQL and loopback CI use 5432. Never reuse development credentials. Database tests include real migration operations within disposable schemas.
 
 ```powershell
 python -m pytest tests/backend -v
 ```
 
-All backend tests should pass before submitting changes.
+Use Node 22.22.2+ within 22.x and npm 11.x. The frontend application and Vitest use separate lockfiles. Check [Linux compatibility](docs/assessment-test-plan.md#frontend-installation-and-runs) before relying on the component job.
+
+```powershell
+npm --prefix src/frontend ci
+npm --prefix tests ci --legacy-peer-deps=false
+npm --prefix tests test
+```
+
+Vitest runs Vue components in jsdom. Manually verify publication, exam recovery, results, rejection feedback and offers in a browser.
 
 ## 2. Frontend Build Verification
 
@@ -60,6 +56,7 @@ Tests should be organized according to their purpose:
 
 - `tests/backend/unit/`: Individual backend functions and components.
 - `tests/backend/integration/`: Interactions between backend components and API endpoints.
+- `tests/backend/acceptance/`, `security/`, `database/`, `concurrency/`, `tasks/` and `regression/` cover business rules, permissions, persistence, races, expiry and placement workflows.
 - `tests/frontend/unit/`: Individual frontend components and functions.
 - `tests/backend/conftest.py`: Shared pytest fixtures and test configuration.
 
@@ -113,28 +110,33 @@ Pull requests targeting `main` are additionally checked by the Meridian Pull Req
 
 Meridian uses GitHub Actions for automated validation.
 
-### Feature CI
+### Backend Tests job
 
-Triggered whenever code is pushed to a branch matching `feature/**`.
+The same steps appear in Feature CI and Pull Request CI. Main calls Pull Request CI under the verify job. Run the equivalent commands locally after [configuring the test database](docs/assessment-test-plan.md#postgresql-safety-and-local-backend-runs).
 
-It performs:
+| GitHub Actions step | Local command |
+|---|---|
+| Backend Unit Tests | `python -m pytest tests/backend/unit -v` |
+| Backend Integration Tests | `python -m pytest tests/backend/integration -v` |
+| Business Logic and Acceptance Tests | `python -m pytest tests/backend/acceptance -v` |
+| Security and Authorization Tests | `python -m pytest tests/backend/security -v` |
+| Database and Migration Tests | `python -m pytest tests/backend/database -v` |
+| Concurrency Tests | `python -m pytest tests/backend/concurrency -v` |
+| Background Task Tests | `python -m pytest tests/backend/tasks -v` |
+| Regression Tests | `python -m pytest tests/backend/regression -v` |
 
-- Backend test execution.
-- Frontend dependency installation.
-- Frontend production build verification.
+Additional Backend Tests automatically picks up root-level test_*.py modules and new directories outside these eight trees. Integration includes the original health and unauthenticated-access checks in test_app.py. There is no count threshold or second full-suite run.
 
-### Pull Request CI
+After dependency setup, each category runs even if an earlier category failed, unless the run was cancelled. Any failure fails the job. Open the workflow run summary and download **backend-test-report** for per-category JUnit XML files. Upload runs even on failure. An early setup failure may produce no XML.
 
-Triggered whenever a pull request targets the `main` branch.
+### Frontend Build job
 
-It performs:
+The production build uses the app lock. The **Frontend Component Tests** step follows the build when tests/package-lock.json exists. If the test lock is absent, CI emits a warning and reports that component tests did not run. A present but invalid lock fails npm ci. The full Vitest command uses tests/vitest.config.js and publishes available JUnit XML as **frontend-test-report** even on test failure. A failed component suite fails the job. See the [assessment plan](docs/assessment-test-plan.md#outstanding-audit-and-ci-work) for outstanding advisories, including the Vite development-server finding.
 
-- Backend test execution and test report generation.
-- Frontend production build verification.
-- Docker Compose configuration validation.
-- Docker image building and service startup.
-- Database migration execution.
-- Backend and frontend health checks.
-- Nginx backend proxy verification.
+### Triggers and artifacts
 
-All required CI checks must pass before a pull request can be merged.
+- **Meridian Feature CI** runs on pushes to `feature/**`.
+- **Meridian Pull Request CI** runs on PRs targeting `main`. It also validates Compose, builds and starts services, applies migrations, checks backend and frontend health and verifies the Nginx proxy.
+- **Meridian Main Verification and Images** runs on pushes to `main`, including merges, or a manual dispatch on main. It reuses the PR checks. After they succeed, it builds both images from the same commit and uploads **meridian-images-<commit SHA>** containing meridian-images.tar.gz. Images have commit tags. There is no registry push or deployment.
+
+All artifacts request seven days of retention. Enable Actions and allow the referenced GitHub actions and artifact storage. No additional repository secrets are required. To enforce PR gates, require Backend Tests, Frontend Build and Docker Compose Integration in the main branch ruleset.

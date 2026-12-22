@@ -44,8 +44,10 @@ export const shortlistApplicant = (applicationId) => {
   return api.post(`/api/company/application/${applicationId}/shortlist`)
 }
 
-export const rejectApplicant = (applicationId, data = {}) => {
-  return api.post(`/api/company/application/${applicationId}/reject`, data)
+export const rejectApplicant = (applicationId, remarks, expectedStatus) => {
+  return api.post(`/api/company/application/${applicationId}/reject`, {
+    remarks: remarks.trim(), expected_status: expectedStatus
+  })
 }
 
 export const scheduleInterview = (applicationId, data) => {

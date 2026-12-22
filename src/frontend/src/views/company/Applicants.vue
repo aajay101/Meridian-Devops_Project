@@ -6,6 +6,9 @@
 
     <PageHeader title="Applicants" :subtitle="subtitle">
       <template #action>
+        <button class="btn btn-sm btn-outline-secondary me-2" :disabled="loading || acting" @click="fetchAll">
+          <i class="bi bi-arrow-clockwise"></i> Refresh
+        </button>
         <span class="badge bg-primary">{{ applicants.length }} applicant{{ applicants.length !== 1 ? 's' : '' }}</span>
       </template>
     </PageHeader>
@@ -72,13 +75,16 @@
               <td>
                 <div class="d-flex gap-1 flex-wrap">
                   <button
-                    v-if="app.status === 'Applied'"
+                    v-if="app.status === 'Applied' && app.can_shortlist"
                     class="btn btn-outline-success btn-sm"
                     @click="confirmShortlist(app)"
                     :disabled="acting"
                   >
                     <i class="bi bi-check-lg"></i> Shortlist
                   </button>
+                  <span v-if="app.status === 'Applied' && !app.can_shortlist" class="small text-secondary">
+                    Assessment result unavailable
+                  </span>
                   <button
                     v-if="app.status === 'Shortlisted'"
                     class="btn btn-outline-primary btn-sm"
@@ -96,9 +102,9 @@
                     <i class="bi bi-trophy"></i> Select
                   </button>
                   <button
-                    v-if="['Applied', 'Shortlisted', 'Interview Scheduled'].includes(app.status)"
+                    v-if="app.can_reject && ['Applied', 'Shortlisted', 'Interview Scheduled'].includes(app.status)"
                     class="btn btn-outline-danger btn-sm"
-                    @click="confirmReject(app)"
+                    @click="rejectTarget = app"
                     :disabled="acting"
                   >
                     <i class="bi bi-x-lg"></i> Reject
@@ -111,6 +117,8 @@
       </div>
     </SectionCard>
 
+    <RejectApplicantDialog :show="!!rejectTarget" :student="rejectTarget?.student_name"
+                           :loading="acting" @cancel="rejectTarget = null" @confirm="handleReject" />
     <ConfirmDialog
       :show="dialog.open"
       :title="dialog.title"
@@ -190,6 +198,7 @@ import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import RejectApplicantDialog from './RejectApplicantDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -199,6 +208,7 @@ const applicants = ref([])
 const loading = ref(false)
 const acting = ref(false)
 const actionError = ref('')
+const rejectTarget = ref(null)
 
 const dialog = reactive({
   open: false,
@@ -239,22 +249,13 @@ const openDialog = ({ title, message, confirmText, confirmVariant, onConfirm }) 
 }
 
 const confirmShortlist = (app) => {
+  if (!app.can_shortlist || acting.value) return
   openDialog({
     title: 'Shortlist Applicant',
     message: `Shortlist ${app.student_name}? They will move to the next stage.`,
     confirmText: 'Shortlist',
     confirmVariant: 'success',
     onConfirm: () => handleShortlist(app)
-  })
-}
-
-const confirmReject = (app) => {
-  openDialog({
-    title: 'Reject Applicant',
-    message: `Reject ${app.student_name}? This action cannot be undone.`,
-    confirmText: 'Reject',
-    confirmVariant: 'danger',
-    onConfirm: () => handleReject(app)
   })
 }
 
@@ -296,12 +297,20 @@ const handleShortlist = async (app) => {
   acting.value = true
   actionError.value = ''
   try {
-    await shortlistApplicant(app.application_id)
+    const { data } = await shortlistApplicant(app.application_id)
+    app.status = data.status
+    app.can_shortlist = false
     dialog.open = false
     await refreshAll()
   } catch (err) {
     const code = err.response?.data?.error
-    if (code === 'already_finalized') {
+    if (code === 'assessment_incomplete') {
+      dialog.open = false
+      await refreshAll()
+      actionError.value = 'Wait for the assessment result to be released.'
+    } else if (code === 'already_finalized') {
+      dialog.open = false
+      await refreshAll()
       actionError.value = 'This applicant is no longer eligible for shortlisting.'
     } else {
       actionError.value = 'Failed to shortlist applicant. Please try again.'
@@ -311,17 +320,27 @@ const handleShortlist = async (app) => {
   }
 }
 
-const handleReject = async (app) => {
+const handleReject = async (reason) => {
+  const app = rejectTarget.value
+  if (!app?.can_reject || acting.value) return
   acting.value = true
   actionError.value = ''
   try {
-    await rejectApplicant(app.application_id)
-    dialog.open = false
+    const { data } = await rejectApplicant(app.application_id, reason, app.status)
+    app.status = data.status
+    app.can_reject = false
+    app.can_shortlist = false
+    rejectTarget.value = null
     await refreshAll()
   } catch (err) {
+    rejectTarget.value = null
     const code = err.response?.data?.error
-    if (code === 'already_finalized') {
-      actionError.value = 'This applicant is no longer eligible for rejection.'
+    if (code === 'assessment_incomplete') {
+      await refreshAll()
+      actionError.value = 'Wait for the assessment result to be released.'
+    } else if (code === 'already_finalized') {
+      await refreshAll()
+      actionError.value = 'The application status changed. Review the latest status before continuing.'
     } else {
       actionError.value = 'Failed to reject applicant. Please try again.'
     }

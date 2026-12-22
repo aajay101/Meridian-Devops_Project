@@ -29,6 +29,9 @@ export const getApplications = () => {
   return api.get('/api/student/applications')
 }
 
+export const getRejectionReason = (applicationId, signal) =>
+  api.get(`/api/student/applications/${applicationId}/rejection-reason`, { signal, timeout: 10000 })
+
 export const getProfile = () => {
   return api.get('/api/student/profile')
 }

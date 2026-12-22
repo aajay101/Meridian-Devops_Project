@@ -38,7 +38,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, inject, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
@@ -77,9 +77,13 @@ const handleClickOutside = (event) => {
   }
 }
 
+const toast = inject('toast')
 const handleLogout = async () => {
   dropdownOpen.value = false
-  await authStore.logout()
+  if (!(await authStore.logout())) {
+    if (authStore.logoutError) toast.error('Logout failed', authStore.logoutError)
+    return
+  }
   router.push('/login')
 }
 

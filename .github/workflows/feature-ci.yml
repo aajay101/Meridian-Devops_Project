@@ -54,12 +54,70 @@ jobs:
           python-version: '3.13'
 
       - name: Install backend dependencies
+        id: dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r src/backend/requirements.txt
 
-      - name: Run backend tests
-        run: python -m pytest tests/backend -v
+      - name: Backend Unit Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest tests/backend/unit -v --junitxml=reports/unit.xml
+
+      - name: Backend Integration Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest tests/backend/integration -v --junitxml=reports/integration.xml
+
+      - name: Business Logic and Acceptance Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest tests/backend/acceptance -v --junitxml=reports/acceptance.xml
+
+      - name: Security and Authorization Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest tests/backend/security -v --junitxml=reports/security.xml
+
+      - name: Database and Migration Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest tests/backend/database -v --junitxml=reports/database.xml
+
+      - name: Concurrency Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest tests/backend/concurrency -v --junitxml=reports/concurrency.xml
+
+      - name: Background Task Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest tests/backend/tasks -v --junitxml=reports/tasks.xml
+
+      - name: Regression Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python -m pytest tests/backend/regression -v --junitxml=reports/regression.xml
+
+      - name: Additional Backend Tests
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: |
+          # Include root modules and new categories without collecting any named suite twice.
+          shopt -s nullglob globstar
+          extra=()
+          for file in tests/backend/**/test_*.py; do
+            case "${file#tests/backend/}" in
+              unit/*|integration/*|acceptance/*|security/*|database/*|concurrency/*|tasks/*|regression/*) continue ;;
+            esac
+            extra+=("$file")
+          done
+          if (( ${#extra[@]} )); then
+            python -m pytest "${extra[@]}" -v --junitxml=reports/additional.xml
+          else
+            echo "All backend test modules belong to the eight named categories."
+          fi
+
+      - name: Upload backend test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-report
+          path: reports/*.xml
+          if-no-files-found: warn
+          retention-days: 7
 
   # -------------------------------------------------
   # JOB 2: FRONTEND BUILD
@@ -81,7 +139,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '>=22.22.2 <23'
           cache: npm
           cache-dependency-path: src/frontend/package-lock.json
 
@@ -90,3 +148,35 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+      - name: Check component test lockfile
+        id: test-lock
+        working-directory: tests
+        run: |
+          if [[ -f package-lock.json ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Frontend Component Tests unavailable until tests/package-lock.json is generated and reviewed."
+            echo "Frontend Component Tests did not run. Missing tests/package-lock.json." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Install component test dependencies
+        if: steps.test-lock.outputs.ready == 'true'
+        working-directory: tests
+        run: |
+          npm install --global npm@11
+          npm ci --engine-strict --legacy-peer-deps=false
+
+      - name: Frontend Component Tests
+        if: steps.test-lock.outputs.ready == 'true'
+        working-directory: tests
+        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=vitest-results.xml
+
+      - name: Upload frontend test report
+        if: always() && steps.test-lock.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-report
+          path: tests/vitest-results.xml
+          if-no-files-found: warn
+          retention-days: 7

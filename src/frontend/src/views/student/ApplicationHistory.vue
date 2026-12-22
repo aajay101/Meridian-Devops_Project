@@ -97,10 +97,8 @@
                   <i class="bi bi-trophy me-1"></i>
                   Selected {{ formatDate(app.selection_date) }}
                 </div>
-                <div v-else-if="app.status === 'Rejected' && app.remarks" class="small text-danger">
-                  <i class="bi bi-x-circle me-1"></i>
-                  {{ app.remarks }}
-                </div>
+                <RejectionReason v-else-if="app.status === 'Rejected' && app.has_rejection_reason"
+                                 :application-id="app.application_id" />
                 <span v-else class="text-secondary small">—</span>
               </td>
               <td class="d-none d-md-table-cell">
@@ -175,6 +173,7 @@ import SectionCard from '@/components/common/SectionCard.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import ExportButton from '@/components/common/ExportButton.vue'
+import RejectionReason from './RejectionReason.vue'
 
 const applications = ref([])
 const loading = ref(false)

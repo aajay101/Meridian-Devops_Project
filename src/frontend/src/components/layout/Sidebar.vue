@@ -35,7 +35,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 
@@ -126,8 +126,12 @@ const navSections = computed(() => {
   return allNavItems[props.role] || []
 })
 
+const toast = inject('toast')
 const handleLogout = async () => {
-  await authStore.logout()
+  if (!(await authStore.logout())) {
+    if (authStore.logoutError) toast.error('Logout failed', authStore.logoutError)
+    return
+  }
   emit('close')
   router.push('/login')
 }

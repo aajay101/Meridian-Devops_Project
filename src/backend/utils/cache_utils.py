@@ -217,9 +217,9 @@ def invalidate_student_resume(user_id):
 
 
 def _invalidate_company_dashboard_for_drive(drive_id):
-    from models import PlacementDrive
+    from models import PlacementDrive, db
 
-    drive = PlacementDrive.query.get(drive_id)
+    drive = db.session.get(PlacementDrive, drive_id)
 
     if drive:
         _delete_keys(
@@ -292,9 +292,9 @@ def invalidate_company_drive(company_profile_id, drive_id):
 def _company_applicant_cache_keys(drive_id):
     """Return legacy and ownership-scoped applicant cache keys."""
 
-    from models import PlacementDrive
+    from models import PlacementDrive, db
 
-    drive = PlacementDrive.query.get(drive_id)
+    drive = db.session.get(PlacementDrive, drive_id)
 
     keys = [
         f"company:drive:{drive_id}:applicants",

@@ -12,6 +12,7 @@ BACKEND_PATH = PROJECT_ROOT / "src" / "backend"
 sys.path.insert(0, str(BACKEND_PATH))
 
 
+from lab import NOW, World, isolated
 from app import create_app
 from config import TestConfig
 from models import db
@@ -55,3 +56,41 @@ def app_context(app):
         yield
 
         db.session.remove()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from types import SimpleNamespace
+    from routes import assessments
+    from services import assessment_service
+    clock = SimpleNamespace(now=NOW)
+    for module in (assessments, assessment_service):
+        monkeypatch.setattr(module, "utc_now", lambda: clock.now)
+    return clock
+
+
+@pytest.fixture
+def world(clock):
+    with isolated() as sandbox:
+        yield World(sandbox, clock)
+
+
+@pytest.fixture
+def active(world):
+    return world.draft().publish()
+
+
+@pytest.fixture
+def started(active):
+    active.start()
+    return active
+
+
+@pytest.fixture
+def released(active):
+    return active.submit()
+
+
+@pytest.fixture
+def delayed(world):
+    return world.draft(delay_minutes="5").publish().submit()
